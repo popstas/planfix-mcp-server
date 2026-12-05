@@ -80,6 +80,41 @@ export interface PlanfixRequestArgs {
   cacheTime?: number;
 }
 
+/**
+ * Join a caller-supplied path to PLANFIX_BASE_URL and make sure the result
+ * stays inside the REST API: same origin and under the base path. The path can
+ * come straight from an MCP client (planfix_request), and every request carries
+ * the operator's bearer token, so "../", "@host", absolute URLs and empty
+ * segments are refused instead of being sent.
+ */
+function resolvePlanfixUrl(requestUrl: string): string {
+  const fail = () => {
+    throw new Error(
+      `Path "${requestUrl}" is outside the Planfix REST API base ${PLANFIX_BASE_URL}`,
+    );
+  };
+  if (/^[a-z][a-z0-9+.-]*:/i.test(requestUrl) || /^[/\\]/.test(requestUrl)) {
+    fail();
+  }
+  const base = new URL(PLANFIX_BASE_URL);
+  const basePath = base.pathname.endsWith("/")
+    ? base.pathname
+    : `${base.pathname}/`;
+  const target = new URL(`${PLANFIX_BASE_URL}${requestUrl}`);
+  if (
+    target.origin !== base.origin ||
+    target.username ||
+    target.password ||
+    !(
+      target.pathname === base.pathname || target.pathname.startsWith(basePath)
+    ) ||
+    target.pathname.includes("//")
+  ) {
+    fail();
+  }
+  return target.href;
+}
+
 export async function planfixRequest<T = unknown>({
   path,
   body,
@@ -128,10 +163,7 @@ export async function planfixRequest<T = unknown>({
     fetchOptions.dispatcher = proxyAgent;
   }
 
-  const response = await fetch(
-    `${PLANFIX_BASE_URL}${requestUrl}`,
-    fetchOptions,
-  );
+  const response = await fetch(resolvePlanfixUrl(requestUrl), fetchOptions);
 
   const result = await response.json();
 

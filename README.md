@@ -206,6 +206,27 @@ PLANFIX_TOKEN=your-api-token \
 planfix-mcp-server-sse
 ```
 
+Every tool runs with your `PLANFIX_TOKEN`, so the SSE server is locked down by default:
+
+- It listens on `127.0.0.1:3000` only. Change the port with `PORT`.
+- Requests whose `Host` header is not `localhost`, `127.0.0.1` or `[::1]` get 403, which blocks DNS-rebinding attacks from web pages. Requests from a browser `Origin` get 403 unless that origin is listed in `MCP_ALLOWED_ORIGINS`.
+- Behind a reverse proxy that forwards its own `Host` (e.g. `mcp.example.com`), list that hostname in `MCP_ALLOWED_HOSTS` (comma-separated).
+- At most 32 SSE sessions are open at once (`MCP_MAX_SESSIONS`).
+
+To reach the server from another machine, set a token. Without a token the server refuses to start on a non-loopback `HOST`:
+
+```sh
+HOST=0.0.0.0 \
+MCP_AUTH_TOKEN=$(openssl rand -hex 32) \
+PLANFIX_ACCOUNT=yourcompany \
+PLANFIX_TOKEN=your-api-token \
+planfix-mcp-server-sse
+```
+
+Clients must then send `Authorization: Bearer <MCP_AUTH_TOKEN>` on both `/sse` and `/messages`. Put the server behind TLS (a reverse proxy) for remote use, so the token is not sent in clear text. With a token set, the `Host` check applies only when `MCP_ALLOWED_HOSTS` (comma-separated hostnames) is given.
+
+> **Breaking change:** before this version the SSE server listened on all interfaces without authentication. Remote and Docker setups now need `HOST` and `MCP_AUTH_TOKEN`.
+
 ### Using the Planfix Client
 
 The Planfix client provides a convenient way to interact with the Planfix API directly from the command line.

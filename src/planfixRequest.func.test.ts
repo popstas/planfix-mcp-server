@@ -140,3 +140,52 @@ describe("planfixRequest", () => {
     });
   });
 });
+
+describe("planfixRequest path confinement", () => {
+  afterEach(() => {
+    delete process.env.PLANFIX_BASE_URL;
+  });
+
+  const setup = async (baseUrl?: string) => {
+    process.env.PLANFIX_ACCOUNT = "acc";
+    process.env.PLANFIX_TOKEN = "tok";
+    if (baseUrl) process.env.PLANFIX_BASE_URL = baseUrl;
+    const fetchMock = createFetchMock({ body: { ok: true } });
+    vi.stubGlobal("fetch", fetchMock);
+    const { planfixRequest } = await import("./helpers.js");
+    return { planfixRequest, fetchMock };
+  };
+
+  it.each([
+    ["../../index.php"],
+    ["%2e%2e/%2e%2e/index.php"],
+    ["/index.php"],
+    ["//evil.example/x"],
+    ["https://evil.example/x"],
+    ["..\\..\\index.php"],
+  ])("rejects %s outside the REST base", async (path) => {
+    const { planfixRequest, fetchMock } = await setup();
+    await expect(planfixRequest({ path })).rejects.toThrow(
+      /outside the Planfix REST API/,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("does not send the token to another host via userinfo", async () => {
+    const { planfixRequest, fetchMock } = await setup(
+      "https://acct.planfix.ru",
+    );
+    await expect(planfixRequest({ path: "@evil.example/x" })).rejects.toThrow(
+      /outside the Planfix REST API/,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("still allows ordinary paths on a base without /rest/", async () => {
+    const { planfixRequest, fetchMock } = await setup(
+      "https://acct.planfix.ru/",
+    );
+    await planfixRequest({ path: "task/123" });
+    expect(fetchMock.mock.calls[0][0]).toBe("https://acct.planfix.ru/task/123");
+  });
+});

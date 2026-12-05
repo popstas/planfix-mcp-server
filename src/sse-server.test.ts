@@ -1,85 +1,55 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { EventEmitter } from "events";
 
-const serverConnect = vi.fn();
 vi.mock("./server.js", () => ({
-  createPlanfixServer: () => ({ connect: serverConnect }),
+  createPlanfixServer: vi.fn(),
 }));
-
-const transports: any[] = [];
-class SSEServerTransportMockClass {
-  sessionId: string;
-  handlePostMessage = vi.fn();
-  constructor(_endpoint: string, _res: any) {
-    void _endpoint;
-    void _res;
-    this.sessionId = `id${transports.length}`;
-    transports.push(this);
-  }
-}
-const SSEServerTransportMock = vi.fn(
-  (endpoint: string, res: any) =>
-    new SSEServerTransportMockClass(endpoint, res),
-);
-vi.mock("@modelcontextprotocol/sdk/server/sse.js", () => ({
-  SSEServerTransport: SSEServerTransportMock,
-}));
-
-let requestHandler: any;
-const listenMock = vi.fn();
-vi.mock("node:http", () => ({
-  default: {
-    createServer: vi.fn((handler: any) => {
-      requestHandler = handler;
-      return { listen: listenMock } as any;
-    }),
-  },
-}));
-
 vi.mock("./helpers.js", () => ({ log: vi.fn() }));
+
+const listenMock = vi.fn();
+vi.mock("node:http", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:http")>();
+  return {
+    default: {
+      ...actual,
+      createServer: vi.fn(() => ({ listen: listenMock })),
+    },
+  };
+});
+
+const savedEnv = { ...process.env };
 
 beforeEach(() => {
   vi.resetModules();
-  transports.length = 0;
   listenMock.mockClear();
-  SSEServerTransportMock.mockClear();
-  serverConnect.mockClear();
+  delete process.env.HOST;
+  delete process.env.PORT;
+  delete process.env.MCP_AUTH_TOKEN;
 });
 
 afterEach(() => {
+  process.env = { ...savedEnv };
   vi.restoreAllMocks();
 });
 
-describe("sse server", () => {
-  it("handles connections and posts", async () => {
+describe("sse server entry", () => {
+  it("listens on 127.0.0.1:3000 by default", async () => {
     await import("./sse-server.js");
-    expect(listenMock).toHaveBeenCalled();
-
-    const res = new EventEmitter() as any;
-    res.on = EventEmitter.prototype.on;
-    res.end = vi.fn();
-    const req = { method: "GET", url: "/sse" } as any;
-    await requestHandler(req, res);
-    expect(SSEServerTransportMock).toHaveBeenCalledWith("/messages", res);
-    expect(serverConnect).toHaveBeenCalledWith(transports[0]);
-
-    const postRes = { end: vi.fn(), statusCode: 200 } as any;
-    const postReq = new EventEmitter() as any;
-    postReq.method = "POST";
-    postReq.url = `/messages?sessionId=${transports[0].sessionId}`;
-    await requestHandler(postReq, postRes);
-    expect(transports[0].handlePostMessage).toHaveBeenCalledWith(
-      postReq,
-      postRes,
+    expect(listenMock).toHaveBeenCalledWith(
+      3000,
+      "127.0.0.1",
+      expect.any(Function),
     );
   });
 
-  it("returns 400 for unknown session", async () => {
+  it("exits instead of listening on all interfaces without a token", async () => {
+    process.env.HOST = "0.0.0.0";
+    const exit = vi
+      .spyOn(process, "exit")
+      .mockImplementation((() => undefined) as never);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
     await import("./sse-server.js");
-    const res = { end: vi.fn(), statusCode: undefined } as any;
-    const req = { method: "POST", url: "/messages?sessionId=unknown" } as any;
-    await requestHandler(req, res);
-    expect(res.statusCode).toBe(400);
-    expect(res.end).toHaveBeenCalledWith("No transport found for sessionId");
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(error.mock.calls.flat().join(" ")).toMatch(/MCP_AUTH_TOKEN/);
+    expect(listenMock).not.toHaveBeenCalled();
   });
 });
