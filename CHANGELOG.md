@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 
 
+## v2.0.0 - 2026-12-05
+
+### Bug Fixes
+
+- sse: Bind to loopback, per-session server, bearer auth, path confinement **BREAKING**
+
 ## v1.9.3 - 2026-11-27
 
 ### Bug Fixes
