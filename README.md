@@ -1,5 +1,9 @@
 # Planfix MCP Server
 
+> [!IMPORTANT]
+> This project is very opinionated: it is built around one specific Planfix setup (leads, custom fields, workflows).
+> For general use, the official Planfix MCP is recommended: https://planfix.com/help/Planfix_MCP
+
 [![Coverage Status](https://coveralls.io/repos/github/popstas/planfix-mcp-server/badge.svg?branch=master)](https://coveralls.io/github/popstas/planfix-mcp-server?branch=master)
 
 This MCP server provides integration with the Planfix API, allowing Model Context Protocol (MCP) clients to interact
