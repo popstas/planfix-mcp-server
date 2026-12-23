@@ -83,6 +83,9 @@ userFields:
     type: string
 ```
 
+A field may have a `default`. It is written only when a lead or a contact is
+created; a repeated request never applies it to an existing record.
+
 `proxyUrl` routes all Planfix REST API calls (including tool requests) through
 the specified HTTP proxy.
 

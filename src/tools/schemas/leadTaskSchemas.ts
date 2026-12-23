@@ -52,6 +52,10 @@ export const AddToLeadTaskOutputSchema = z.object({
   firstName: z.string().optional(),
   lastName: z.string().optional(),
   agencyId: z.number().optional(),
+  isNew: z
+    .boolean()
+    .optional()
+    .describe("true if a lead was created, false if an existing one was used"),
   error: z.string().optional(),
 });
 

@@ -76,12 +76,34 @@ function generateDescription(
   return lines.join("\n");
 }
 
+const QUEUE_MAX_WAIT_MS = 60_000;
+let queue: Promise<unknown> = Promise.resolve();
+
 /**
- * Adds content to an existing lead task in Planfix
- * @param params - Parameters including leadTaskId and content to add
- * @returns Promise with the result of the operation
+ * Creates a lead for the client or comments on the existing one. Requests are
+ * processed one at a time: two parallel requests from one client would both
+ * miss in the search and create two contacts and two leads.
+ * shortcut: in-process queue, needs a shared lock if several server processes
+ * start taking leads.
  */
-export async function addToLeadTask(
+export function addToLeadTask(
+  args: z.infer<typeof AddToLeadTaskInputSchema>,
+): Promise<z.infer<typeof AddToLeadTaskOutputSchema>> {
+  const previous = queue;
+  const run = previous.then(() => processLead(args));
+  // A hung request must not stop all leads: the next one waits a limited time.
+  queue = previous.then(() =>
+    Promise.race([
+      run.catch(() => undefined),
+      new Promise((resolve) => {
+        setTimeout(resolve, QUEUE_MAX_WAIT_MS).unref();
+      }),
+    ]),
+  );
+  return run;
+}
+
+async function processLead(
   args: z.infer<typeof AddToLeadTaskInputSchema>,
 ): Promise<z.infer<typeof AddToLeadTaskOutputSchema>> {
   const {
@@ -294,6 +316,7 @@ export async function addToLeadTask(
     }
     // 5. If still no task, create it
     let commentId: number | undefined;
+    const isNew = !taskId;
 
     const webhookResponse = await sendWebhook();
     if (webhookConfig.enabled && webhookConfig.skipPlanfixApi) {
@@ -356,6 +379,8 @@ export async function addToLeadTask(
       if (commentResult.commentId) {
         commentId = commentResult.commentId;
         log(`[leadToTask] Comment created with ID: ${commentId}`);
+      } else {
+        errors.push(commentResult.error || "Comment was not created");
       }
 
       // 7. Update lead task
@@ -371,11 +396,7 @@ export async function addToLeadTask(
         ...(args as Record<string, unknown>),
       });
       if (updateLeadTaskResult.error) {
-        return {
-          taskId: Number(taskId) || 0,
-          clientId: Number(clientId) || 0,
-          error: joinErrors(updateLeadTaskResult.error),
-        };
+        errors.push(updateLeadTaskResult.error);
       }
     }
 
@@ -391,6 +412,7 @@ export async function addToLeadTask(
       firstName,
       lastName,
       agencyId,
+      isNew,
       error,
     };
   } catch (error) {

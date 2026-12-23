@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 
 vi.mock("../config.js", () => ({
   PLANFIX_DRY_RUN: false,
@@ -52,6 +52,7 @@ vi.mock("../lib/planfixDirectory.js", async (importOriginal) => {
 });
 
 import { planfixRequest } from "../helpers.js";
+import { customFieldsConfig } from "../customFieldsConfig.js";
 
 const mockPlanfixRequest = vi.mocked(planfixRequest);
 
@@ -173,6 +174,41 @@ describe("planfix_update_lead_task", () => {
 
     // No update call should be made since no fields were actually changed
     // and forceUpdate is false
+  });
+
+  // Above "handles dry run": that test leaves a dry-run config mocked.
+  describe("custom field with a default", () => {
+    const field = {
+      id: 879,
+      argName: "type_of_sales",
+      type: "handbook_record",
+      default: "Talent Portfolio",
+    } as (typeof customFieldsConfig.leadTaskFields)[number];
+
+    beforeEach(() => {
+      // An earlier test leaves an unused one-time response behind.
+      mockPlanfixRequest.mockReset();
+      customFieldsConfig.leadTaskFields.push(field);
+    });
+    afterEach(() => {
+      customFieldsConfig.leadTaskFields.pop();
+    });
+
+    it.each([
+      ["filled", { id: 7 }],
+      ["empty", null],
+    ])("leaves a %s field alone on a repeated lead", async (_, value) => {
+      mockPlanfixRequest.mockResolvedValueOnce({
+        task: { id: 1, customFieldData: [{ field: { id: 879 }, value }] },
+      });
+      const { updateLeadTask } = await import("./planfix_update_lead_task.js");
+
+      const result = await updateLeadTask({ taskId: 1 });
+
+      expect(result.error).toBeUndefined();
+      // Only the read of the task, no write.
+      expect(mockPlanfixRequest).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("handles dry run", async () => {
