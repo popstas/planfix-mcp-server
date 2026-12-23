@@ -111,8 +111,8 @@ export async function createLeadTask(
       if (typeof taskId !== "number") {
         throw new Error("Chat API response does not contain task number");
       }
-      // The task is new, but updateLeadTask treats it as existing and applies
-      // no defaults, so they are passed explicitly.
+      // updateLeadTask applies no defaults, so they are passed explicitly. The
+      // Chat API does not tell a new task from the chat's existing one.
       const defaults = Object.fromEntries(
         customFieldsConfig.leadTaskFields
           .filter((f) => f.default !== undefined)

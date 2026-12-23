@@ -482,6 +482,18 @@ describe("planfix_add_to_lead_task", () => {
       expect(created.isNew).toBe(true);
       expect(AddToLeadTaskOutputSchema.parse(created).isNew).toBe(true);
     });
+
+    it("returns isNew=false when the lead is found only by title", async () => {
+      mockSearchTask.mockResolvedValueOnce({
+        taskId: 3,
+        assignees: { users: [] },
+      } as any);
+
+      const res = await addToLeadTask({ ...args, title: "John's lead" } as any);
+
+      expect(res.isNew).toBe(false);
+      expect(mockCreateLeadTask).not.toHaveBeenCalled();
+    });
   });
 
   describe("parallel requests", () => {
