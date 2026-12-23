@@ -58,4 +58,49 @@ describe("extendPostBodyWithCustomFields", () => {
     );
     expect(body.customFieldData).toEqual([{ field: { id: 2 }, value: "one" }]);
   });
+
+  describe("default on an existing record", () => {
+    const withDefault: CustomField = { ...enumField, default: "two" };
+    const handbook: CustomField = { ...withDefault, type: "handbook_record" };
+    const run = async (field: CustomField, value: unknown, force: boolean) => {
+      const body: HasCustomFieldData = { template: { id: 1 } };
+      const task = {
+        id: 1,
+        customFieldData: [{ field: { id: 2 }, value }],
+      } as unknown as TaskResponse;
+      await extendPostBodyWithCustomFields(
+        body,
+        {},
+        [field],
+        task,
+        undefined,
+        force,
+      );
+      return body.customFieldData;
+    };
+
+    // No directory request is mocked: reaching it would fail the handbook cases.
+    it.each([
+      ["filled enum", withDefault, ["one"], false],
+      ["empty enum", withDefault, null, false],
+      ["filled handbook record", handbook, { id: 5 }, false],
+      ["empty handbook record", handbook, null, false],
+      ["filled enum with forceUpdate", withDefault, ["one"], true],
+    ])("is not applied to %s", async (_, field, value, force) => {
+      expect(await run(field, value, force)).toBeUndefined();
+    });
+
+    it("still writes a value passed explicitly", async () => {
+      const body: HasCustomFieldData = { template: { id: 1 } };
+      await extendPostBodyWithCustomFields(
+        body,
+        { status: "one" },
+        [withDefault],
+        { id: 1, customFieldData: [] } as unknown as TaskResponse,
+      );
+      expect(body.customFieldData).toEqual([
+        { field: { id: 2 }, value: "one" },
+      ]);
+    });
+  });
 });

@@ -96,7 +96,7 @@ import { planfixRequest } from "../helpers.js";
 import { chatApiRequest } from "../chatApi.js";
 import { updateLeadTask } from "./planfix_update_lead_task.js";
 import { updatePlanfixContact } from "./planfix_update_contact.js";
-import { chatApiConfig } from "../customFieldsConfig.js";
+import { chatApiConfig, customFieldsConfig } from "../customFieldsConfig.js";
 
 const mockPlanfixRequest = vi.mocked(planfixRequest);
 const mockChatApiRequest = vi.mocked(chatApiRequest);
@@ -213,5 +213,33 @@ describe("planfix_create_lead_task", () => {
     expect(mockUpdatePlanfixContact).toHaveBeenCalledTimes(1);
     expect(result).toEqual({ taskId: 33, url: "https://example.com/task/33" });
     expect(mockPlanfixRequest).not.toHaveBeenCalled();
+  });
+
+  it("applies lead defaults to a task created via chat API", async () => {
+    mockChatApiRequest
+      .mockResolvedValueOnce({ chatId: 11, contactId: 22 })
+      .mockResolvedValueOnce({ data: { number: 33 } });
+    chatApiConfig.useChatApi = true;
+    customFieldsConfig.leadTaskFields.push(
+      { id: 879, argName: "type_of_sales", type: "string", default: "Talent" },
+      { id: 880, argName: "channel", type: "string", default: "Bot" },
+    );
+    try {
+      const { createLeadTask } = await import("./planfix_create_lead_task.js");
+      await createLeadTask({
+        description: "Hi",
+        clientId: 1,
+        channel: "Tilda",
+      } as Parameters<typeof createLeadTask>[0]);
+    } finally {
+      customFieldsConfig.leadTaskFields.length = 0;
+    }
+    expect(mockUpdateLeadTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        taskId: 33,
+        type_of_sales: "Talent",
+        channel: "Tilda",
+      }),
+    );
   });
 });

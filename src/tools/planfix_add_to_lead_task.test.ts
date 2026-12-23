@@ -33,7 +33,11 @@ vi.mock("./planfix_create_lead_task.js", () => ({
 }));
 
 vi.mock("./planfix_create_comment.js", () => ({
-  createComment: vi.fn(),
+  createComment: vi.fn().mockResolvedValue({ commentId: 77 }),
+}));
+
+vi.mock("./planfix_update_lead_task.js", () => ({
+  updateLeadTask: vi.fn().mockResolvedValue({ taskId: 3 }),
 }));
 
 vi.mock("./planfix_search_manager.js", () => ({
@@ -57,7 +61,11 @@ import { searchLeadTask } from "./planfix_search_lead_task.js";
 import { createLeadTask } from "./planfix_create_lead_task.js";
 import { createComment } from "./planfix_create_comment.js";
 import { searchPlanfixTask } from "./planfix_search_task.js";
-import { addToLeadTask } from "./planfix_add_to_lead_task.js";
+import { updateLeadTask } from "./planfix_update_lead_task.js";
+import {
+  addToLeadTask,
+  AddToLeadTaskOutputSchema,
+} from "./planfix_add_to_lead_task.js";
 import { webhookConfig } from "../customFieldsConfig.js";
 
 const mockUpdate = vi.mocked(updatePlanfixContact);
@@ -406,5 +414,129 @@ describe("planfix_add_to_lead_task", () => {
 
     expect(result).toEqual({ taskId: 321, clientId: 2 });
     expect(mockCreateLeadTask).not.toHaveBeenCalled();
+  });
+
+  describe("repeated request into an existing lead", () => {
+    const foundLead = {
+      taskId: 3,
+      clientId: 2,
+      url: "",
+      clientUrl: "",
+      assignees: { users: [] },
+      firstName: "",
+      lastName: "",
+      agencyId: undefined,
+      totalTasks: 1,
+      found: true,
+    };
+    const args = { name: "John Doe", description: "Test" };
+
+    it("reports a comment that was not saved, and keeps the lead id", async () => {
+      mockSearch.mockResolvedValueOnce(foundLead);
+      vi.mocked(createComment).mockResolvedValueOnce({
+        commentId: 0,
+        error: "Error creating comment: 503",
+      });
+
+      const res = await addToLeadTask(args as any);
+
+      expect(res.taskId).toBe(3);
+      expect(res.error).toBe("Error creating comment: 503");
+    });
+
+    it("keeps the comment error when the lead update fails too", async () => {
+      mockSearch.mockResolvedValueOnce(foundLead);
+      vi.mocked(createComment).mockResolvedValueOnce({
+        commentId: 0,
+        error: "comment failed",
+      });
+      vi.mocked(updateLeadTask).mockResolvedValueOnce({
+        taskId: 0,
+        error: "update failed",
+      });
+
+      const res = await addToLeadTask(args as any);
+
+      expect(res.error).toBe("comment failed\nupdate failed");
+    });
+
+    it("still links the saved comment when only the lead update fails", async () => {
+      mockSearch.mockResolvedValueOnce(foundLead);
+      vi.mocked(updateLeadTask).mockResolvedValueOnce({
+        taskId: 0,
+        error: "update failed",
+      });
+
+      const res = await addToLeadTask(args as any);
+
+      expect(res.error).toBe("update failed");
+      expect(res.url).toContain("comment=77");
+    });
+
+    it("returns isNew=false for a comment and isNew=true for a new lead", async () => {
+      mockSearch.mockResolvedValueOnce(foundLead);
+      const repeated = await addToLeadTask(args as any);
+      const created = await addToLeadTask(args as any);
+
+      expect(repeated.isNew).toBe(false);
+      expect(created.isNew).toBe(true);
+      expect(AddToLeadTaskOutputSchema.parse(created).isNew).toBe(true);
+    });
+
+    it("returns isNew=false when the lead is found only by title", async () => {
+      mockSearchTask.mockResolvedValueOnce({
+        taskId: 3,
+        assignees: { users: [] },
+      } as any);
+
+      const res = await addToLeadTask({ ...args, title: "John's lead" } as any);
+
+      expect(res.isNew).toBe(false);
+      expect(mockCreateLeadTask).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("parallel requests", () => {
+    const args = { name: "John Doe", description: "Test" };
+
+    it("starts the next request only after the previous one is done", async () => {
+      const events: string[] = [];
+      mockCreateLeadTask.mockImplementationOnce(async () => {
+        events.push("create 1");
+        await new Promise((r) => setTimeout(r, 20));
+        events.push("done 1");
+        return { taskId: 3 };
+      });
+      mockSearch
+        .mockImplementationOnce(async () => {
+          events.push("search 1");
+          return { taskId: 0, clientId: 2, found: true } as any;
+        })
+        .mockImplementationOnce(async () => {
+          events.push("search 2");
+          return { taskId: 3, clientId: 2, found: true } as any;
+        });
+
+      const [first, second] = await Promise.all([
+        addToLeadTask(args as any),
+        addToLeadTask(args as any),
+      ]);
+
+      expect(events).toEqual(["search 1", "create 1", "done 1", "search 2"]);
+      expect([first.isNew, second.isNew]).toEqual([true, false]);
+    });
+
+    it("does not let a hung request block the next one forever", async () => {
+      vi.useFakeTimers();
+      try {
+        mockSearch.mockImplementationOnce(() => new Promise(() => {}));
+        void addToLeadTask(args as any);
+        const next = addToLeadTask(args as any);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect((await next).taskId).toBe(3);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });

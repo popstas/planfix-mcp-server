@@ -25,12 +25,15 @@ export async function extendPostBodyWithCustomFields(
   forceUpdate?: boolean,
 ): Promise<void> {
   if (!fields.length) return;
+  const current = task || contact;
   for (const field of fields) {
+    // Defaults are for new records only: a repeated request must not silently
+    // change a card that already exists, not even its empty fields.
     const value =
-      (args[field.argName as keyof typeof args] as unknown) || field.default;
+      (args[field.argName as keyof typeof args] as unknown) ||
+      (current ? undefined : field.default);
     if (value === undefined || value === null || value === "") continue;
 
-    const current = task || contact;
     const currentField = current?.customFieldData?.find(
       (f) => f.field.id === Number(field.id),
     );
