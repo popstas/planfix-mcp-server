@@ -3,6 +3,20 @@
 All notable changes to this project are documented here.
 
 
+## v2.1.0 - 2026-12-23
+
+### Bug Fixes
+
+- planfix_add_to_lead_task: Keep existing records intact, queue requests, report lost comments
+
+### Documentation
+
+- Recommend official Planfix MCP in README
+
+### Testing
+
+- planfix_add_to_lead_task: Cover isNew for a lead found by title
+
 ## v2.0.0 - 2026-12-05
 
 ### Bug Fixes
